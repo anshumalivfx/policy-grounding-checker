@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from checker import Result, check
+from checker import Report, evaluate
 
 ROOT = Path(__file__).resolve().parent
 EXAMPLES = ROOT / "examples"
@@ -19,11 +19,6 @@ class CheckRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     policy: str = Field(min_length=1, max_length=20000)
     answer: str = Field(min_length=1, max_length=5000)
-
-
-class Report(BaseModel):
-    summary: str
-    claims: list[Result]
 
 
 @app.get("/", include_in_schema=False)
@@ -46,7 +41,6 @@ def examples():
 @app.post("/api/check")
 def check_answer(request: CheckRequest) -> Report:
     try:
-        summary, claims = check(request.policy, request.answer)
+        return evaluate(request.policy, request.answer)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    return Report(summary=summary, claims=claims)

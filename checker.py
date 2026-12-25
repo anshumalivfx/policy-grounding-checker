@@ -31,7 +31,7 @@ CLAUSE = re.compile(
 
 
 # Only carry a modal into a fragment that starts with a recognizable action.
-ACTIONS = set("access apply buy claim collect copy download enter file order pay print "
+ACTIONS = set("access apply attach buy claim collect copy download enter file order pay print "
               "receive request scan share sign submit travel use view work".split())
 CONDITION = re.compile(r"\b(?:if|unless|when|provided|except|while)\b", re.I)
 JOIN = re.compile(r",?\s+(?:and(?: also)?|but|also)\s+", re.I)
@@ -86,6 +86,7 @@ class Rule:
     negative: bool
     ambiguous: bool
     role_aliases: tuple = ()
+    requirement: str = ""
 
 
 def normalize_wording(text):
@@ -112,7 +113,9 @@ def parse(text):
         if word in {"prohibited", "forbidden", "disallowed", "permitted"}:
             word = "allowed"
         word = WORDS.get(word, word)
-        if NUMBER.fullmatch(word):
+        if word == "#":
+            word = "<hash>"
+        elif NUMBER.fullmatch(word):
             numbers.append(Decimal(word))
             word = "#"
         elif word.endswith("s") and word[:-1] in UNITS:
@@ -331,14 +334,76 @@ def align_roles(claim, rules):
     return claim
 
 
-def check(policy, answer):
-    rules = [parse(s) for s in sentences(policy)]
-    results = [judge(align_roles(parse(s), rules), rules) for s in claims(answer)]
-    if not rules or not results:
+@dataclass
+class Report:
+    summary: str
+    claims: list[Result]
+    missing_required_facts: list[str]
+
+
+def is_required(rule):
+    if rule.ambiguous or not rule.terms:
+        return False
+    words = set(rule.frame)
+    if "required" in words or "mandatory" in words:
+        return not rule.negative
+    if words & {"must", "shall"}:
+        return True
+    return rule.negative and bool(words & {"can", "may", "allowed"})
+
+
+def coverage_key(rule):
+    # Ignore polarity and values here. A wrong assertion already has a verdict.
+    frame, _ = elapsed_frame(rule)
+    return frame
+
+
+def missing_requirements(rules, assertions):
+    mentioned = {coverage_key(item) for item in assertions if not item.ambiguous}
+    variants = {}
+    for rule in rules:
+        frame, numbers = elapsed_frame(rule)
+        variants.setdefault(frame, set()).add((rule.negative, numbers))
+
+    missing = []
+    for rule in rules:
+        frame = coverage_key(rule)
+        if is_required(rule) and frame not in mentioned and len(variants[frame]) == 1:
+            missing.append(rule.requirement or rule.text)
+            mentioned.add(frame)
+    return missing
+
+
+def policy_rules(policy):
+    for sentence in sentences(policy):
+        rule = parse(sentence)
+        if is_required(rule) and JOIN.search(sentence) and not CONDITION.search(sentence):
+            parts = list(claims(sentence))
+            if len(parts) > 1:
+                for part in parts:
+                    item = parse(part)
+                    item.requirement = part + "."
+                    item.text = sentence
+                    yield item
+                continue
+        yield rule
+
+
+def evaluate(policy, answer):
+    rules = list(policy_rules(policy))
+    assertions = [align_roles(parse(s), rules) for s in claims(answer)]
+    if not rules or not assertions:
         raise ValueError("Policy and answer must both contain text.")
+    results = [judge(item, rules) for item in assertions]
     verdicts = {r.verdict for r in results}
     summary = results[0].verdict if len(verdicts) == 1 else "mixed"
-    return summary, results
+    return Report(summary, results, missing_requirements(rules, assertions))
+
+
+def check(policy, answer):
+    """Keep the original two-value interface for Python callers."""
+    report = evaluate(policy, answer)
+    return report.summary, report.claims
 
 
 def main():
@@ -350,18 +415,23 @@ def main():
     args = parser.parse_args()
     try:
         answer = args.answer_file.read_text(encoding="utf-8") if args.answer_file else args.answer
-        summary, results = check(args.policy.read_text(encoding="utf-8"), answer)
+        report = evaluate(args.policy.read_text(encoding="utf-8"), answer)
     except (OSError, ValueError) as error:
         parser.error(str(error))
 
-    print(f"Overall: {summary}")
-    for index, result in enumerate(results, 1):
+    print(f"Overall: {report.summary}")
+    for index, result in enumerate(report.claims, 1):
         print(f"\n{index}. [{result.verdict}] {result.claim}")
         for quote in result.evidence:
             print(f'   Policy: "{quote}"')
         if not result.evidence:
             print("   Policy: no relevant passage found")
         print(f"   Reason: {result.reason}")
+
+    if report.missing_required_facts:
+        print("\nMissing required facts (whole policy):")
+        for fact in report.missing_required_facts:
+            print(f"- {fact}")
 
 
 if __name__ == "__main__":

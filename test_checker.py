@@ -3,7 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from checker import check
+from checker import check, evaluate
 
 ROOT = Path(__file__).resolve().parent
 EXAMPLES = ROOT / "examples"
@@ -115,6 +115,54 @@ class CheckerTests(unittest.TestCase):
         for policy, answer in [("", "Hello"), (POLICY, "  "), (POLICY, ".")]:
             with self.assertRaises(ValueError):
                 check(policy, answer)
+
+    def test_omitted_requirement(self):
+        policy = "Staff must sign the form. Staff must attach receipts."
+        report = evaluate(policy, "Staff must sign the form.")
+        self.assertEqual(report.summary, "supported")
+        self.assertEqual(report.missing_required_facts, ["Staff must attach receipts."])
+        self.assertEqual(evaluate(policy, policy).missing_required_facts, [])
+
+    def test_compound_requirement(self):
+        policy = "Staff must sign the form and attach receipts."
+        report = evaluate(policy, "Staff must sign the form.")
+        self.assertEqual(report.claims[0].evidence, [policy])
+        self.assertEqual(report.missing_required_facts, ["Staff must attach receipts."])
+        self.assertEqual(evaluate(policy, policy).missing_required_facts, [])
+
+    def test_conditional_and_optional_rules(self):
+        policy = ("Staff may use a taxi. Staff should call ahead. Parking is not required. "
+                  "Staff must attach receipts if traveling abroad. Guests cannot enter the archive.")
+        report = evaluate(policy, "Staff may use a taxi.")
+        self.assertEqual(report.missing_required_facts, [
+            "Staff must attach receipts if traveling abroad.", "Guests cannot enter the archive."
+        ])
+
+    def test_wrong_facts_are_addressed(self):
+        policy = "Staff must file within 30 days. Guests cannot enter the archive."
+        report = evaluate(policy, "Staff must file within 45 days. Guests can enter the archive.")
+        self.assertEqual(report.summary, "contradicted")
+        self.assertEqual(report.missing_required_facts, [])
+
+    def test_conflicting_duplicate_and_ambiguous_rules(self):
+        policy = ("Staff must file. Staff must file. Interns may enter. Interns may not enter. "
+                  "Guests must usually sign in. Staff shall provide ID. Receipts are required.")
+        report = evaluate(policy, "The sky is blue.")
+        self.assertEqual(report.missing_required_facts, [
+            "Staff must file.", "Staff shall provide ID.", "Receipts are required."
+        ])
+
+    def test_coverage_uses_normalized_units_and_roles(self):
+        report = evaluate("Staff must report within 48 hours.", "Employees must report within two days.")
+        self.assertEqual(report.summary, "supported")
+        self.assertEqual(report.missing_required_facts, [])
+
+    def test_cli_omissions(self):
+        result = subprocess.run([sys.executable, str(ROOT / "checker.py"), str(EXAMPLES / "policy.txt"),
+                                 "--answer-file", str(EXAMPLES / "mixed.txt")],
+                                capture_output=True, text=True, check=True)
+        self.assertIn("Missing required facts (whole policy):", result.stdout)
+        self.assertIn("- Staff must submit receipts within 30 days.", result.stdout)
 
     def test_cli(self):
         command = [sys.executable, str(ROOT / "checker.py"), str(EXAMPLES / "policy.txt")]

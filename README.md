@@ -1,52 +1,53 @@
-# policy-grounding-checker
+# Policy grounding checker
 
-Check a short English answer against a plain-text policy. Each claim gets a verdict, a reason, and a quote when a relevant passage exists. The CLI uses only the Python 3.10+ standard library. The optional web app uses FastAPI and serves a plain HTML, CSS and JavaScript frontend.
+[Try the live demo](https://policy-grounding-checker.vercel.app/) · [Explore the API](https://policy-grounding-checker.vercel.app/docs)
 
-## Run the web app
+## Quick review for ID8NXT
 
-From the project directory, use Python 3.12 to create a virtual environment and install the web and test dependencies.
+This Python tool checks an AI answer against a supplied policy. Each claim gets a verdict, an explanation and a policy quote when relevant. A separate checklist flags required facts the answer may have left out. The checker runs deterministically with the Python standard library and makes no model or paid API calls.
 
-```sh
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m uvicorn api:app --port 8765
-```
-
-Open [Groundcheck](http://127.0.0.1:8765/) and choose any of the six examples. To check your own text, paste it or load UTF-8 .txt files and click **Check grounding**. Expand a claim to review its evidence and reason. The page accepts up to 20,000 characters of policy and 5,000 characters of answer. The server processes text in memory.
-
-To let others on a trusted local network try it, start with `python -m uvicorn api:app --host 0.0.0.0 --port 8765` and share `http://<your-LAN-IP>:8765/`. Anyone who can reach the server can use it without signing in.
-
-The [interactive API docs](http://127.0.0.1:8765/docs) describe both endpoints. GET /api/examples returns the built-in policy and answers. POST /api/check returns a summary and a list of claims with verdicts, evidence and reasons.
+From the repository root, run this single command with Python 3.10 or later. The CLI needs no package installation.
 
 ```sh
-curl -X POST http://127.0.0.1:8765/api/check -H 'Content-Type: application/json' -d '{"policy":"Guests cannot enter the archive.","answer":"Guests can enter the archive."}'
-```
-
-## Run the CLI
-
-From this directory, supply the reference policy and either inline text or an answer file. Use UTF-8 for both files.
-
-```sh
-python3 checker.py examples/policy.txt --answer "Guests can enter the archive."
 python3 checker.py examples/policy.txt --answer-file examples/mixed.txt
 ```
 
-The first command prints:
+The [mixed answer](examples/mixed.txt) contains two sentences and three claims. The expected overall verdict is **mixed**.
+
+| Claim | Verdict | Why |
+| --- | --- | --- |
+| Employees may work remotely up to 2 days per week | Supported | The policy gives the same weekly limit. |
+| Employees may claim a travel allowance | Unsupported | The policy gives no rule about this benefit. |
+| Guests can enter the archive | Contradicted | The policy explicitly prohibits entry. |
+
+The report also flags **Staff must submit receipts within 30 days.** The answer never mentions the receipt requirement. It reverses the archive rule, so the checker reports that contradiction once.
+
+### Try the omission check
+
+Paste these two lines into **Reference policy** in the live demo.
 
 ```text
-Overall: contradicted
-
-1. [contradicted] Guests can enter the archive
-   Policy: "Guests cannot enter the archive."
-   Reason: One statement negates the other for the same action and scope.
+Staff must sign the form.
+Staff must attach receipts.
 ```
 
-A completed check exits with code 0 for every verdict. Missing, unreadable, or empty inputs produce an error and exit code 2.
+Enter `Staff must sign the form.` as the **AI answer**. The claim is supported. The missing-facts section lists the receipt requirement. Add the second sentence to the answer and run again to clear the section.
+
+The checker treats the whole reference as the coverage scope. It looks for explicit obligations and prohibitions such as “must”, “shall”, “required”, “mandatory” and “cannot”. It keeps conditional wording for human review, skips conflicting or hedged rules, and ignores ordinary permissions and recommendations. For a narrow question, supply the relevant excerpt. The overall verdict describes the claims made, so a supported answer can be incomplete.
+
+### Run the tests
+
+Run the core and CLI tests with Python alone.
+
+```sh
+python3 -m unittest -v test_checker test_grounding
+```
+
+The full suite includes the FastAPI tests. After installing the web dependencies below, run `python -m unittest -v`. The current suite has 35 test methods. It covers the six examples, role reversals, weak evidence, deadlines, conditions, omissions, invalid inputs and the HTTP response.
 
 ## Examples
 
-The fictional [workplace policy](examples/policy.txt) deliberately gives conflicting instructions about studio access. Run any row by replacing the answer filename in the second command above.
+The fictional [workplace policy](examples/policy.txt) deliberately gives conflicting instructions about studio access. Run any row by replacing the answer filename in the quick review command.
 
 | Answer file | Overall verdict | What to look for |
 | --- | --- | --- |
@@ -59,12 +60,20 @@ The fictional [workplace policy](examples/policy.txt) deliberately gives conflic
 
 **Mixed** applies only to the full answer when its claims have different verdicts. Otherwise the summary repeats the common verdict. The checker omits quotes when the only connection is a shared actor or a generic action. For example, the archive rule mentions guests but says nothing about cafeteria access. An off-topic result reports the absence of a relevant passage.
 
-## How it works
+## How to follow the code
 
-1. Split on sentence boundaries, semicolons and newlines. Split simple answer clauses joined by “and” or “but”, carrying forward shared subjects and auxiliaries where possible.
-2. Retrieve policy sentences using shared content words. Overlap can identify a topic but cannot earn a supported verdict.
-3. Compare ordered tokens, retaining subjects, actions, conditions, units and modal verbs. Normalize case, common contractions, number words from zero through ten, and selected unit plurals. Compare negation and decimal quantities separately.
-4. Require a matching pattern for support or direct contradiction. Check explicit boundaries such as “within” and “up to” as stated policy limits. Treat conflicting matches, changed roles with the same vocabulary, and unclear amounts as uncertain. Flag extra details that the related passage does not establish.
+1. [checker.py](checker.py) starts the full report in `evaluate(policy, answer)`. It parses the policy, extracts individual claims and aligns a small set of equivalent role names. The original `check(policy, answer)` function returns the summary and claim results for existing Python callers.
+2. `judge()` retrieves candidates from shared terms. It checks ordered wording, scope, polarity and quantities before granting support. For example, “can enter” and “cannot enter” share the same action but lead to opposite decisions.
+3. `missing_requirements()` checks coverage in the other direction. It compares normalized policy requirements with the claims, ignoring polarity and numeric values for coverage so a reversed rule or wrong deadline can be addressed by the claim verdict. A changed action or missing condition can still leave a requirement uncovered.
+4. [api.py](api.py) exposes the report through `POST /api/check`. [The frontend](static/app.js) displays the returned `summary`, `claims` and `missing_required_facts` and includes them in copied results.
+
+For your own files, supply UTF-8 text. Use `--answer-file` or pass a string directly.
+
+```sh
+python3 checker.py examples/policy.txt --answer "Guests can enter the archive."
+```
+
+A completed check exits with code 0 for every verdict. Invalid arguments and unreadable or empty inputs exit with code 2.
 
 ## Checking common policy variations
 
@@ -80,14 +89,28 @@ This is a conservative rule-based check for short, similarly phrased statements.
 - Paraphrases, pronouns, abbreviations and multi-sentence exceptions can cause missed matches. A shared word can make an unrelated claim look relevant.
 - Coordinated lists and complex negation can split incorrectly. The checker assumes a shared auxiliary, including its negation, applies to both verbs in a simple coordination.
 - Numeric checks use a small list of patterns. They cannot calculate dates or convert arbitrary units. For matching mandatory “within” deadlines, a shorter requirement adds an unsupported restriction, while a longer deadline contradicts the policy. For example, submitting in 15 days meets a 30-day deadline, but the policy gives no basis for requiring submission in 15 days.
-- Conflicts are detected within the same normalized pattern. The checker cannot resolve competing exceptions, determine which rule takes precedence, or verify the policy itself.
+- The checker detects conflicts within matching patterns and recognizes some subgroup bans. The checker cannot resolve competing exceptions, determine which rule takes precedence, or verify the policy itself.
+- An unfamiliar paraphrase may look like an omission. A long policy can also contain obligations outside the intended question.
 
-## Tests
+## What I would change next
+
+I would let the reviewer select which rules the answer must cover. For example, an answer about archive access can be complete for that question even when it omits a receipt deadline elsewhere in the document. I would test that change on labeled policy, question and answer triples and measure how often the checker flags an irrelevant omission or misses a required fact.
+
+## Run the optional web app locally
+
+From the project directory, use Python 3.12 to create a virtual environment and install the web and test dependencies.
 
 ```sh
-python3 -m unittest -v test_checker test_grounding
-# Full suite with the web environment activated
-python -m unittest -v
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn api:app --port 8765
 ```
 
-The suite checks the example files, evidence, claim splitting, negation, quantities, ambiguous wording, missing conditions and CLI errors.
+Open [Groundcheck](http://127.0.0.1:8765/) and choose any of the six examples. To check your own text, paste it or load UTF-8 .txt files and click **Check grounding**. Expand a claim to review its evidence and reason. The page accepts up to 20,000 characters of policy and 5,000 characters of answer. The server processes text in memory.
+
+The API accepts JSON with `policy` and `answer` fields. See [local API docs](http://127.0.0.1:8765/docs) for the response schema.
+
+```sh
+curl -X POST http://127.0.0.1:8765/api/check -H 'Content-Type: application/json' -d '{"policy":"Staff must sign the form. Staff must attach receipts.","answer":"Staff must sign the form."}'
+```

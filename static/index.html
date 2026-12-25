@@ -56,6 +56,11 @@
     <div class="heading"><h2>Results</h2><span id="summary" aria-live="polite"></span>
       <button id="copyReport"><svg><use href="#copy"/></svg><span>Copy results</span></button>
     </div>
+    <section id="missing" hidden aria-labelledby="missingTitle">
+      <h3 id="missingTitle">Missing required facts</h3>
+      <p>Review these rules from the full policy. Some may apply only in specific circumstances.</p>
+      <ul id="missingFacts"></ul>
+    </section>
     <section id="claims"></section>
   </div>
 </main>
@@ -63,6 +68,7 @@
   <h2>How it works</h2>
   <p>Choose an example or enter your own policy and answer. Use short English sentences and put one policy rule per line.</p>
   <p>Check grounding splits the answer into claims and compares wording, quantities and negation. Expand a claim to see the reason and available evidence. Mixed means the claims received different verdicts.</p>
+  <p>The overall verdict covers the claims made. The checklist also flags explicit requirements and prohibitions the answer may have left out.</p>
   <p>These rules can miss paraphrases, complex conditions and exceptions. Review the quoted text before relying on a verdict.</p>
   <button id="close">Close</button>
 </dialog>

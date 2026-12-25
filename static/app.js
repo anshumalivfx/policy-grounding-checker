@@ -48,6 +48,12 @@ function display(report) {
     list.append(row);
     lines.push("", "[" + item.verdict + "] " + item.claim, ...evidence.map(q => "Policy: " + q), "Reason: " + item.reason);
   }
+  const missing = report.missing_required_facts ?? [];
+  byId("missing").hidden = missing.length === 0;
+  byId("missingFacts").replaceChildren(...missing.map(fact => element("li", fact)));
+  if (missing.length) {
+    lines.push("", "Missing required facts (whole policy):", ...missing.map(fact => "- " + fact));
+  }
   reportText = lines.join("\n");
   byId("report").hidden = false;
 }
