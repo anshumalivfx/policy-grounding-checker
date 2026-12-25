@@ -66,19 +66,26 @@ The fictional [workplace policy](examples/policy.txt) deliberately gives conflic
 3. Compare ordered tokens, retaining subjects, actions, conditions, units and modal verbs. Normalize case, common contractions, number words from zero through ten, and selected unit plurals. Compare negation and decimal quantities separately.
 4. Require a matching pattern for support or direct contradiction. Check explicit boundaries such as “within” and “up to” as stated policy limits. Treat conflicting matches, changed roles with the same vocabulary, and unclear amounts as uncertain. Flag extra details that the related passage does not establish.
 
+## Checking common policy variations
+
+- An answer that repeats “only if their manager approves and their probation has ended” keeps both conditions together. A following “They can also…” can inherit a simple plural subject such as “Guests with written approval”.
+- The checker treats cab fares and taxi fares as equivalent and recognizes “are allowed into” as permission to enter. It assumes staff/employees and supervisor/manager are interchangeable when the policy uses just one label in each pair. If the policy uses both, the labels stay distinct.
+- A general permission alongside an explicit ban for a subgroup such as “Employees on probation” produces **uncertain** with both passages. A claim granting that subgroup the banned action produces **contradicted**.
+- The checker compares one changed amount in a matching rule, including currency caps and deadlines. It treats whole multiples of 24 elapsed hours as days for simple “within” deadlines. Business days and calendar days keep their own labels.
+
 ## Limitations
 
 This is a conservative rule-based check for short, similarly phrased statements. Use one self-contained rule per line in the policy.
 
 - Paraphrases, pronouns, abbreviations and multi-sentence exceptions can cause missed matches. A shared word can make an unrelated claim look relevant.
 - Coordinated lists and complex negation can split incorrectly. The checker assumes a shared auxiliary, including its negation, applies to both verbs in a simple coordination.
-- Numeric checks use a small list of patterns. They compare stated limits in matching units and cannot convert units or calculate dates. For matching mandatory “within” deadlines, a shorter requirement adds an unsupported restriction, while a longer deadline contradicts the policy. For example, submitting in 15 days meets a 30-day deadline, but the policy gives no basis for requiring submission in 15 days.
+- Numeric checks use a small list of patterns. They cannot calculate dates or convert arbitrary units. For matching mandatory “within” deadlines, a shorter requirement adds an unsupported restriction, while a longer deadline contradicts the policy. For example, submitting in 15 days meets a 30-day deadline, but the policy gives no basis for requiring submission in 15 days.
 - Conflicts are detected within the same normalized pattern. The checker cannot resolve competing exceptions, determine which rule takes precedence, or verify the policy itself.
 
 ## Tests
 
 ```sh
-python3 -m unittest -v test_checker
+python3 -m unittest -v test_checker test_grounding
 # Full suite with the web environment activated
 python -m unittest -v
 ```

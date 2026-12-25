@@ -30,11 +30,37 @@ CLAUSE = re.compile(
 )
 
 
+# Only carry a modal into a fragment that starts with a recognizable action.
+ACTIONS = set("access apply buy claim collect copy download enter file order pay print "
+              "receive request scan share sign submit travel use view work".split())
+CONDITION = re.compile(r"\b(?:if|unless|when|provided|except|while)\b", re.I)
+JOIN = re.compile(r",?\s+(?:and(?: also)?|but|also)\s+", re.I)
+
+
+def clauses(sentence):
+    """Keep conditions and object lists attached to their governing action."""
+    start = 0
+    for join in JOIN.finditer(sentence):
+        left = sentence[start:join.start()]
+        right = sentence[join.end():]
+        first = right.split()[0].lower() if right.strip() else ""
+        if CONDITION.search(left) and "but" not in join.group().lower():
+            continue
+        if first in AUX or first in ACTIONS or CLAUSE.match(right) or "but" in join.group().lower():
+            yield left
+            start = join.end()
+    yield sentence[start:]
+
+
 def claims(answer):
+    previous = ""
     for sentence in sentences(answer):
-        parts = re.split(r",?\s+(?:and(?: also)?|but|also)\s+", sentence.rstrip(".;!"), flags=re.I)
         subject = modal = ""
-        for part in parts:
+        if previous:
+            sentence = re.sub(r"^They\s+(?=(?:can|may|must|shall|should|will)\b)",
+                              previous + " ", sentence, flags=re.I)
+        sentence = re.sub(r"\b(can|may|must|shall|should|will) also\b", r"\1", sentence, flags=re.I)
+        for part in clauses(sentence.rstrip(".;!")):
             if not part.strip():
                 continue
             first = part.split()[0].lower()
@@ -44,9 +70,11 @@ def claims(answer):
                 part = f"{subject} {part}"
             elif match:
                 subject, modal = match.groups()
-            elif subject and not re.match(r"\w+s\s+\w+", part, re.I):
+            elif subject and first in ACTIONS:
                 part = f"{subject} {modal} {part}"
             yield part
+        # Resolve only a simple plural group, optionally qualified by "with" or "on".
+        previous = subject if re.fullmatch(r"\w+s(?: (?:with|on) [\w ]+)?", subject, re.I) else ""
 
 
 @dataclass
@@ -57,11 +85,20 @@ class Rule:
     numbers: tuple
     negative: bool
     ambiguous: bool
+    role_aliases: tuple = ()
+
+
+def normalize_wording(text):
+    text = re.sub(r"\b(are|is) (not )?(?:allowed|permitted) to\b",
+                  lambda m: "cannot" if m[2] else "can", text)
+    text = re.sub(r"\b(are|is) (not )?(?:allowed|permitted) into\b",
+                  lambda m: "cannot enter" if m[2] else "can enter", text)
+    return re.sub(r"\bcab(?= fares?\b)", "taxi", text)
 
 
 def parse(text):
     normalized = text.lower().replace("’", "'").replace("can't", "cannot").replace("n't", " not")
-    words = TOKEN.findall(normalized)
+    words = TOKEN.findall(normalize_wording(normalized))
     terms = {w for w in words if w.isalpha() and w not in GENERIC and w not in WORDS}
     negatives = sum(w in NEGATIVE for w in words)
     ambiguous = negatives > 1 or bool(HEDGES.intersection(words)) or "?" in text
@@ -104,6 +141,90 @@ def evidence_terms(rule):
     return rule.terms
 
 
+def permission_parts(rule):
+    """Recognize a group, an optional 'on' qualifier and an unconditioned action."""
+    frame = rule.frame
+    if len(frame) < 3 or not frame[0].endswith("s"):
+        return None
+    modal = 3 if frame[1] == "on" else 1
+    if len(frame) <= modal + 1 or frame[modal] not in {"may", "can"}:
+        return None
+    action = frame[modal + 1:]
+    # A frequency cap cannot override a complete ban on the same activity.
+    if not rule.negative and action[-6:] == ("up", "to", "#", "day", "per", "week"):
+        action = action[:-6]
+    if not action or set(action) & {"if", "unless", "except", "without", "with", "when"}:
+        return None
+    return frame[:modal], action
+
+
+def check_exceptions(claim, related, matches):
+    if claim.negative:
+        return None
+    parts = permission_parts(claim)
+    if not parts:
+        return None
+    group, action = parts
+    bans = []
+    for rule in related:
+        if not rule.negative or rule.ambiguous or rule.numbers:
+            continue
+        restriction = permission_parts(rule)
+        if restriction and restriction[0][0] == group[0] and restriction[1] == action:
+            bans.append((restriction[0], rule))
+    if len(group) > 1 and not matches:
+        specific = [r.text for actor, r in bans if actor == group]
+        if specific:
+            return Result(claim.text, "contradicted", specific,
+                          "The policy prohibits this action for the specified group.")
+    if len(group) == 1 and any(not r.negative and r.numbers == claim.numbers for r in matches):
+        exceptions = [r for actor, r in bans if len(actor) > 1]
+        if exceptions:
+            return Result(claim.text, "uncertain", [r.text for r in matches + exceptions],
+                          "The general permission omits a restriction for a subgroup.")
+    return None
+
+
+def elapsed_frame(rule):
+    """Compare whole elapsed days only. Keep business and calendar units distinct."""
+    frame = list(rule.frame)
+    numbers = list(rule.numbers)
+    for i, word in enumerate(frame):
+        if word == "#" and i and frame[i - 1] == "within" and frame[i + 1:i + 2] == ["hour"]:
+            position = frame[:i].count("#")
+            hours = numbers[position]
+            if hours.adjusted() < 25 and hours % 24 == 0:
+                frame[i + 1] = "day"
+                numbers[position] = hours / 24
+    return tuple(frame), tuple(numbers)
+
+
+def compare_elapsed(claim, equivalents, stated):
+    evidence = [r.text for r in equivalents]
+    if any(r.ambiguous or r.negative or claim.negative for r in equivalents):
+        return Result(claim.text, "uncertain", evidence, "The deadline has unclear scope.")
+    limits = {elapsed_frame(r)[1] for r in equivalents}
+    if len(limits) != 1 or len(stated) != 1:
+        return Result(claim.text, "uncertain", evidence, "Multiple quantities require review.")
+    limit = limits.pop()[0]
+    if stated[0] == limit:
+        return Result(claim.text, "supported", evidence,
+                      f"Both deadlines equal {limit} days using 24 hours per day.")
+    return deadline_result(claim, evidence, limit, stated[0], "day")
+
+
+def deadline_result(claim, evidence, limit, stated, unit):
+    if not {"must", "shall", "required", "due"}.intersection(claim.frame):
+        return Result(claim.text, "uncertain", evidence, "The deadline may be optional.")
+    duration = f"{limit} {unit}" + ("" if limit == 1 else "s")
+    if stated < limit:
+        return Result(claim.text, "unsupported", evidence,
+                      f"The policy allows {duration}. It does not require the shorter "
+                      f"{stated}-{unit} deadline.")
+    return Result(claim.text, "contradicted", evidence,
+                  f"The claimed {stated}-{unit} deadline exceeds the policy limit of {duration}.")
+
+
 def judge(claim, policy):
     related = [rule for rule in policy if rule.terms & claim.terms]
     topics = evidence_terms(claim)
@@ -123,6 +244,14 @@ def judge(claim, policy):
                       "The policy mentions related terms but gives no rule for this action.")
 
     matches = [r for r in candidates if r.frame == claim.frame]
+    scope = check_exceptions(claim, related, matches)
+    if scope:
+        return scope
+    if "within" in claim.frame:
+        target, stated = elapsed_frame(claim)
+        equivalents = [r for r in candidates if elapsed_frame(r)[0] == target]
+        if any(r.frame != claim.frame for r in equivalents):
+            return compare_elapsed(claim, equivalents, stated)
     if not matches:
         nearest = candidates[0]
         if nearest.ambiguous or nearest.terms == claim.terms:
@@ -144,28 +273,25 @@ def judge(claim, policy):
     rule = matches[0]
     opposite = rule.negative != claim.negative
     if rule.numbers != claim.numbers:
-        frame = " ".join(rule.frame)
         unclear = Result(claim.text, "uncertain", evidence,
                          "The scope of the numerical difference is unclear.")
-        if rule.negative or opposite or len(rule.numbers) > 1:
+        if rule.negative or opposite:
             return unclear
 
-        deadline = re.search(r"\bwithin # ((?:business |calendar )?(?:minute|hour|day|week|month|year))\b", frame)
+        changes = [i for i, pair in enumerate(zip(rule.numbers, claim.numbers)) if pair[0] != pair[1]]
+        if len(changes) != 1:
+            return unclear
+        index = changes[0]
+        pos = [i for i, token in enumerate(rule.frame) if token == "#"][index]
+        limit, stated = rule.numbers[index], claim.numbers[index]
+        context = " ".join(rule.frame[max(0, pos - 4):pos + 1])
+        deadline = re.match(r"within # ((?:business |calendar )?(?:minute|hour|day|week|month|year))\b",
+                            " ".join(rule.frame[pos - 1:]))
         if deadline:
-            if not {"must", "shall", "required", "due"}.intersection(rule.frame):
-                return unclear
-            limit, stated = rule.numbers[0], claim.numbers[0]
-            unit = deadline.group(1)
-            duration = f"{limit} {unit}" + ("" if limit == 1 else "s")
-            if stated < limit:
-                return Result(claim.text, "unsupported", evidence,
-                              f"The policy allows {duration}. It does not require the shorter "
-                              f"{stated}-{unit} deadline.")
-            return Result(claim.text, "contradicted", evidence,
-                          f"The claimed {stated}-{unit} deadline exceeds the policy limit of {duration}.")
+            return deadline_result(claim, evidence, limit, stated, deadline.group(1))
 
-        fixed = any(marker in frame for marker in (
-            "within #", "up to #", "at most #", "at least #", "exactly #",
+        fixed = any(context.endswith(marker) for marker in (
+            "within #", "up to #", "up to $ #", "up to £ #", "up to € #", "at most #", "at least #", "exactly #",
             "is #", "are #", "maximum of #", "minimum of #", "receive #",
             "receive $ #", "expires after #", "lasts #", "costs #", "costs $ #",
             "have #", "has #", "entitled to #",
@@ -173,16 +299,41 @@ def judge(claim, policy):
         if not fixed:
             return unclear
         return Result(claim.text, "contradicted", evidence,
-                      f"Policy specifies {rule.numbers[0]}, claim specifies {claim.numbers[0]} for the same rule.")
+                      f"Policy specifies {limit}, claim specifies {stated} for the same rule.")
     if opposite:
         return Result(claim.text, "contradicted", evidence, "One statement negates the other for the same action and scope.")
-    return Result(claim.text, "supported", evidence,
-                  "The wording matches after normalization, including negation and quantities.")
+    reason = "The wording matches after normalization, including negation and quantities."
+    if claim.role_aliases:
+        reason = "The action and conditions match assuming equivalent roles (" + ", ".join(claim.role_aliases) + ")."
+    return Result(claim.text, "supported", evidence, reason)
+
+
+def align_roles(claim, rules):
+    # Only map an alternate label if the reference uses exactly one of the pair.
+    aliases = {}
+    for left, right in (("staff", "employees"), ("supervisor", "manager")):
+        if left in claim.frame or right in claim.frame:
+            used = {word for r in rules for word in r.frame if word in (left, right)}
+            if len(used) == 1:
+                aliases[right if left in used else left] = next(iter(used))
+    if aliases and set(aliases.values()).isdisjoint(claim.frame):
+        tokens = list(claim.frame)
+        for i, word in enumerate(tokens):
+            if word not in aliases:
+                continue
+            if i == 0 and len(tokens) > 1 and tokens[1] in AUX:
+                tokens[i] = aliases[word]
+            elif word in {"supervisor", "manager"} and tokens[i + 1:i + 2] == ["approval"]:
+                tokens[i] = aliases[word]
+        claim.role_aliases = tuple(f"{k} = {v}" for k, v in aliases.items() if k not in tokens)
+        claim.frame = tuple(tokens)
+        claim.terms = {word for word in tokens if word.isalpha() and word not in GENERIC}
+    return claim
 
 
 def check(policy, answer):
     rules = [parse(s) for s in sentences(policy)]
-    results = [judge(parse(s), rules) for s in claims(answer)]
+    results = [judge(align_roles(parse(s), rules), rules) for s in claims(answer)]
     if not rules or not results:
         raise ValueError("Policy and answer must both contain text.")
     verdicts = {r.verdict for r in results}
