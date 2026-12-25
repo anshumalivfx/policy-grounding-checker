@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Groundcheck · Policy grounding checker</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="file" viewBox="0 0 24 24"><path d="M14 3H5v18h14V8z M14 3v6h5 M9 13h6 M9 17h4"/></symbol>
+  <symbol id="spark" viewBox="0 0 24 24"><path d="M10 4Q10 13 2 13Q10 13 10 22Q10 13 18 13Q10 13 10 4ZM19 2v6m-3-3h6"/></symbol>
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></symbol>
+  <symbol id="code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3l-1 1v1m0 3h.01"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="scan" viewBox="0 0 24 24"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4M7 12l3 3 7-7"/></symbol>
+  <symbol id="clear" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v13h1"/></symbol>
+</svg>
+<header><nav>
+  <strong><svg class="logo" viewBox="0 0 36 36"><path fill="#087968" d="M18 1 33 7v11q0 10-15 17Q3 28 3 18V7Z"/><path stroke="white" stroke-width="3" d="m10 17 6 6 10-11"/></svg>Groundcheck</strong>
+  <button id="help"><svg><use href="#info"/></svg>How it works</button>
+  <a href="/docs" target="_blank" rel="noopener"><svg><use href="#code"/></svg>API docs</a>
+</nav></header>
+<main>
+  <div class="intro">
+    <div><h1>Policy grounding checker</h1>
+    <p>Check each claim in an AI answer against a reference policy.</p></div>
+    <div class="picker"><select id="example" aria-label="Load an example"><option value="" disabled>Load example</option></select><svg><use href="#down"/></svg></div>
+  </div>
+  <form>
+    <div class="inputs">
+      <section>
+        <div class="bar"><label for="policy"><svg><use href="#file"/></svg>Reference policy</label>
+          <button type="button" data-upload="policy"><svg><use href="#upload"/></svg>Upload .txt</button></div>
+        <textarea id="policy" required maxlength="20000" placeholder="Paste the policy here…"></textarea>
+        <small id="policyCount"></small>
+      </section>
+      <section>
+        <div class="bar"><label for="answer"><svg><use href="#spark"/></svg>AI answer</label>
+          <button type="button" data-upload="answer"><svg><use href="#upload"/></svg>Upload .txt</button></div>
+        <textarea id="answer" required maxlength="5000" placeholder="Paste the answer to check…"></textarea>
+        <small id="answerCount"></small>
+      </section>
+    </div>
+    <div class="actions">
+      <span role="alert" id="error"></span>
+      <button type="button" id="clearFields"><svg><use href="#clear"/></svg>Clear</button>
+      <button id="run"><svg><use href="#scan"/></svg>Check grounding</button>
+    </div>
+  </form>
+  <div id="report" hidden>
+    <div class="heading"><h2>Results</h2><span id="summary" aria-live="polite"></span>
+      <button id="copyReport"><svg><use href="#copy"/></svg><span>Copy results</span></button>
+    </div>
+    <section id="claims"></section>
+  </div>
+</main>
+<dialog>
+  <h2>How it works</h2>
+  <p>Choose an example or enter your own policy and answer. Use short English sentences and put one policy rule per line.</p>
+  <p>Check grounding splits the answer into claims and compares wording, quantities and negation. Expand a claim to see the reason and available evidence. Mixed means the claims received different verdicts.</p>
+  <p>These rules can miss paraphrases, complex conditions and exceptions. Review the quoted text before relying on a verdict.</p>
+  <button id="close">Close</button>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,72 @@
+* { box-sizing: border-box }
+:root { font: 15px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; color:#182638; background:#f5f8fa; --line:#dce3e8; --green:#087968 }
+body,h1,h2,p { margin:0 }
+main,nav { width:min(1100px,92%); margin:auto }
+header { background:white; border-bottom:1px solid var(--line) }
+nav,strong,button,a,label,.bar,.intro,.actions,.heading,summary,.badge { display:flex; align-items:center }
+nav { height:72px; gap:26px }
+strong { margin-right:auto; font-size:22px; letter-spacing:-.8px; gap:8px }
+svg { width:18px; height:18px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none }
+.symbols { display:none }
+.logo { width:35px; height:35px; stroke:none }
+button,a,select { font:inherit; font-weight:500; font-size:14px; cursor:pointer; background:none; border:0; color:#435367; text-decoration:none; gap:8px; padding:8px 0 }
+button:hover,a:hover { color:var(--green) }
+main { padding:44px 0 75px }
+.intro,.bar { justify-content:space-between; gap:14px }
+h1 { font-size:clamp(28px,3vw,36px); letter-spacing:-1.3px }
+p { line-height:1.55; margin-top:8px; color:#56667a; font-size:16px }
+.picker { position:relative }
+select { appearance:none; background:white; border:1px solid #cdd7df; border-radius:9px; padding:11px 38px 11px 15px; color:#253549 }
+.picker svg { position:absolute; right:12px; top:11px; pointer-events:none }
+.inputs { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-top:28px }
+section,dialog { background:white; border:1px solid var(--line); border-radius:14px; box-shadow:0 2px 4px #18324506; overflow:hidden }
+.bar { height:58px; padding:0 20px; border-bottom:1px solid #e6ebef }
+label { gap:9px; font-weight:600; font-size:16px }
+label svg { color:var(--green); width:21px; height:21px }
+.bar button { font-size:13px; gap:6px }
+.bar button svg { width:16px }
+textarea { display:block; border:0; width:100%; height:194px; resize:vertical; padding:16px 20px; color:#253549; font:inherit; line-height:1.75; min-height:110px }
+textarea:focus { outline:none }
+section:focus-within:has(textarea) { border-color:var(--green) }
+small { display:block; text-align:right; color:#69788a; padding:0 20px 14px }
+.actions { justify-content:flex-end; gap:24px; margin:20px 0 30px }
+#error { color:#a53030; margin-right:auto }
+#run,#close { padding:13px 21px; background:var(--green); color:white; border-radius:9px; font-weight:600; font-size:15px; box-shadow:0 2px 3px #13554815 }
+#run:hover,#close:hover { background:#075d51 }
+#run:disabled { opacity:.6 }
+.heading { gap:12px; margin-bottom:13px }
+h2 { font-size:23px; letter-spacing:-.6px }
+#copyReport { margin-left:auto }
+.badge { gap:6px; font-size:13px; font-weight:600; padding:5px 10px; border-radius:20px; background:#edf1f6; color:#475568; width:fit-content }
+.badge::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor }
+.mixed { background:#eee7ff; color:#6844ad }
+.supported { color:#087557; background:#dff6ec }
+.unsupported,.uncertain { color:#93590d; background:#fff1d4 }
+.contradicted { color:#b63746; background:#ffe5e7 }
+details + details { border-top:1px solid var(--line) }
+summary { list-style:none; padding:19px 22px; gap:14px; cursor:pointer; font-weight:550; line-height:1.4; overflow-wrap:anywhere }
+summary::-webkit-details-marker { display:none }
+summary svg { margin-left:auto }
+summary:hover { background:#f9fbfc }
+details[open] svg { transform:rotate(180deg) }
+.detail { padding:0 22px 21px; font-size:14px; color:#526377; line-height:1.55; overflow-wrap:anywhere }
+blockquote { margin:0 0 10px; padding:11px 15px; border-left:3px solid #66b9a6; background:#f2f9f7; color:#30534e }
+dialog { width:min(470px,94%); padding:26px; color:inherit; overflow:auto }
+dialog::backdrop { background:#10223955 }
+#close { margin:18px 0 0 auto }
+@media(max-width:760px) {
+  main { padding-top:26px }
+  .inputs { grid-template-columns:1fr; margin-top:16px }
+  .intro { align-items:start; flex-direction:column }
+  nav { gap:14px; height:60px }
+  nav button,nav a { font-size:12px }
+  nav button svg,nav a svg { display:none }
+  strong { font-size:17px; gap:4px }
+  .logo { width:25px }
+  textarea { height:150px }
+  summary { flex-wrap:wrap; padding:16px }
+  summary .claim { order:3; width:100% }
+  .actions { flex-wrap:wrap; gap:14px }
+  #error:not(:empty) { width:100% }
+  .bar { padding:0 14px }
+}
